@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "id": "giblett.helldrivers-warbond",
+  "name": "Helldrivers Warbond",
+  "version": "0.4.69",
+  "description": "The Helldrivers warbond: KDM-763 Pacesetter and KDM-73 Dragoon sets with Kinetic Displacement Mitigation, the LAS-22 Shear, the Vector of Victory and Podium of Prosperity banners and capes, and three new FRV boosters (Gunner, Supply, Incinerator FRV Allocation). Bought with medals in the Acquisition Center. Needs the Helldrivers warbond bought in the normal game and synced (Profile > Account sync): without it the LAS-22 Shear and the FRV boosters stay locked. Every player needs the mod for the boosters.",
+  "gameplay": true,
+  "code": {
+    "dll": "helldrivers_warbond.dll",
+    "sdk": 13
+  },
+  "premium": [
+    "item:122823521"
+  ],
+  "icon": "icon.png"
+}

@@ -1,0 +1,170 @@
+{
+  "format": 1,
+  "warbonds": [
+    {
+      "key": "helldrivers",
+      "name": "Helldrivers",
+      "currency": "medals",
+      "variant": "premium",
+      "season": "Essential Warbond",
+      "showcase": {
+        "armor": 505999640,
+        "helmet": 1910769380,
+        "cape": 3201849683,
+        "weapon": "7E3145A5BAA4B948"
+      },
+      "pages": [
+        {
+          "items": [
+            {
+              "key": "kdm763-armor",
+              "weapon": "giblett/helldrivers/kdm763_pacesetter_armor",
+              "cost": 45,
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                2,
+                2
+              ]
+            },
+            {
+              "key": "kdm763-helmet",
+              "weapon": "giblett/helldrivers/kdm763_pacesetter_helmet",
+              "cost": 30,
+              "position": [
+                2,
+                0
+              ]
+            },
+            {
+              "key": "las22-shear",
+              "weapon": "giblett/helldrivers/las22_shear",
+              "cost": 35,
+              "position": [
+                3,
+                0
+              ],
+              "size": [
+                2,
+                1
+              ]
+            },
+            {
+              "key": "frv-gunner",
+              "weapon": "giblett/frv_boosters/gunner",
+              "cost": 45,
+              "position": [
+                2,
+                1
+              ]
+            },
+            {
+              "key": "frv-incinerator",
+              "weapon": "giblett/frv_boosters/incinerator",
+              "cost": 45,
+              "position": [
+                3,
+                1
+              ]
+            },
+            {
+              "key": "vector-cape",
+              "weapon": "giblett/helldrivers/vector_of_victory_cape",
+              "cost": 8,
+              "position": [
+                0,
+                2
+              ]
+            },
+            {
+              "key": "vector-card",
+              "weapon": "giblett/helldrivers/vector_of_victory_card",
+              "cost": 2,
+              "position": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "requirement": 160,
+          "items": [
+            {
+              "key": "kdm73-armor",
+              "weapon": "giblett/helldrivers/kdm73_dragoon_armor",
+              "cost": 55,
+              "position": [
+                0,
+                0
+              ],
+              "size": [
+                2,
+                2
+              ]
+            },
+            {
+              "key": "kdm73-helmet",
+              "weapon": "giblett/helldrivers/kdm73_dragoon_helmet",
+              "cost": 45,
+              "position": [
+                2,
+                0
+              ]
+            },
+            {
+              "key": "be3-hive",
+              "weapon": "giblett/helldrivers/be3_hive",
+              "cost": 45,
+              "position": [
+                3,
+                0
+              ]
+            },
+            {
+              "key": "helldriver-title",
+              "weapon": "giblett/helldrivers/helldriver_title",
+              "cost": 20,
+              "position": [
+                4,
+                0
+              ]
+            },
+            {
+              "key": "podium-cape",
+              "weapon": "giblett/helldrivers/podium_of_prosperity_cape",
+              "cost": 25,
+              "position": [
+                2,
+                1
+              ]
+            },
+            {
+              "key": "frv-supply",
+              "weapon": "giblett/frv_boosters/supply",
+              "cost": 55,
+              "position": [
+                3,
+                1
+              ]
+            },
+            {
+              "key": "podium-card",
+              "weapon": "giblett/helldrivers/podium_of_prosperity_card",
+              "cost": 7,
+              "position": [
+                0,
+                2
+              ]
+            }
+          ]
+        }
+      ],
+      "art": {
+        "image": "card.png"
+      }
+    }
+  ]
+}
