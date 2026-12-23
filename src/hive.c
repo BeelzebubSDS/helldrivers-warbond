@@ -451,126 +451,6 @@ static void ShowLight(HfMod* mod, uint32_t entity, uint32_t unit)
     g_setScale(unit, (int32_t)node, one);
     if (told++ < 6) g_api->log(mod, "hive: grenade %u armed: its light (node %u) on", entity, node);
 }
-/* 0.4.67 (diagnostic): who plays the flashing lights? The dynamite's flash (dynamite_flash_5/15/60_sec) and the live
- * Hive's (HIVE_FLASH) are named in no component record, in neither unit and not in game.dll; the data that names them
- * is compressed on disk. Once, with a Hive in the hand (the dynamite's package held), a background thread reads the
- * whole process memory (ReadProcessMemory, so freed pages only fail) for those ids and the game thread logs each
- * place: its region, the module if any, and 64 bytes either side. This DLL's own pages are skipped. */
-static const struct { const char* name; uint64_t id; } kScanIds[] = {
-    {"dynamite_flash_5_sec", 0xFB8AED5242985F24ull}, {"dynamite_flash_15_sec", 0xAF46E29F139BE1EAull},
-    {"dynamite_flash_60_sec", 0x40B1EB678D960011ull}, {"the live Hive's flash", HIVE_FLASH}};
-#define SCAN_MAX_HITS 24
-static struct { int which; uintptr_t at, base; DWORD protect, type; char module[64]; uint8_t bytes[128]; } g_scanHit[4 * SCAN_MAX_HITS];
-static volatile LONG g_scanHits, g_scanState;   /* 0 not started, 1 running, 2 done, 3 logged */
-static volatile LONGLONG g_scanBytes;
-static DWORD WINAPI FlashScanThread(LPVOID self)
-{
-    HANDLE proc = GetCurrentProcess();
-    static uint8_t buf[1 << 20];
-    int per[4] = {0};
-    static uint8_t filter[8192];   /* 0.4.68: a bit per low 16 bits of the ids: most places fail on one lookup */
-    for (int w = 0; w < 4; w++) { uint16_t lo = (uint16_t)kScanIds[w].id; filter[lo >> 3] |= (uint8_t)(1u << (lo & 7)); }
-    uintptr_t a = 0x10000;
-    MEMORY_BASIC_INFORMATION mi;
-    while (VirtualQuery((LPCVOID)a, &mi, sizeof mi) == sizeof mi)
-    {
-        uintptr_t base = (uintptr_t)mi.BaseAddress, end = base + mi.RegionSize;
-        DWORD pr = mi.Protect & 0xFF;
-        int readable = mi.State == MEM_COMMIT && !(mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) &&
-                       (pr == PAGE_READONLY || pr == PAGE_READWRITE || pr == PAGE_WRITECOPY || pr == PAGE_EXECUTE_READ ||
-                        pr == PAGE_EXECUTE_READWRITE);
-        if (readable && mi.Type == MEM_PRIVATE && mi.AllocationBase != self)   /* 0.4.68: the heaps only */
-            for (uintptr_t p = base; p < end; p += sizeof buf - 192)
-            {
-                SIZE_T want = end - p < sizeof buf ? end - p : sizeof buf, got = 0;
-                if (!ReadProcessMemory(proc, (LPCVOID)p, buf, want, &got) || got < 8) break;
-                g_scanBytes += (LONGLONG)got;
-                for (SIZE_T o = 0; o + 8 <= got; o += 4)
-                {
-                    uint16_t lo = (uint16_t)(buf[o] | buf[o + 1] << 8);
-                    if (!(filter[lo >> 3] & (1u << (lo & 7)))) continue;
-                    uint64_t v;
-                    memcpy(&v, buf + o, 8);
-                    for (int w = 0; w < 4; w++)
-                    {
-                        if (v != kScanIds[w].id || per[w] >= SCAN_MAX_HITS) continue;
-                        uintptr_t at = p + o;
-                        LONG n = g_scanHits;
-                        if (n >= 4 * SCAN_MAX_HITS) continue;
-                        g_scanHit[n].which = w; g_scanHit[n].at = at; g_scanHit[n].base = (uintptr_t)mi.AllocationBase;
-                        g_scanHit[n].protect = mi.Protect; g_scanHit[n].type = mi.Type; g_scanHit[n].module[0] = 0;
-                        if (mi.Type == MEM_IMAGE)
-                        {
-                            char path[MAX_PATH];
-                            DWORD l = GetModuleFileNameA((HMODULE)mi.AllocationBase, path, sizeof path);
-                            const char* s = l ? strrchr(path, '\\') : NULL;
-                            snprintf(g_scanHit[n].module, sizeof g_scanHit[n].module, "%s", s ? s + 1 : "?");
-                        }
-                        SIZE_T g2 = 0;
-                        memset(g_scanHit[n].bytes, 0, sizeof g_scanHit[n].bytes);
-                        ReadProcessMemory(proc, (LPCVOID)(at - 64), g_scanHit[n].bytes, sizeof g_scanHit[n].bytes, &g2);
-                        per[w]++;
-                        g_scanHits = n + 1;
-                    }
-                }
-                if (want < sizeof buf) break;
-            }
-        if (end <= a) break;
-        a = end;
-        if (a >= 0x7FFFFFFF0000ull) break;
-    }
-    g_scanState = 2;
-    return 0;
-}
-static int DynamitePackage(HfMod* mod);
-static void FlashScanPrint(HfMod* mod);
-static void FlashScan(HfMod* mod)
-{
-    if (g_scanState == 0 && DynamitePackage(mod))
-    {
-        HMODULE self = NULL;
-        GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           (LPCSTR)(void*)FlashScan, &self);
-        g_scanState = 1;
-        HANDLE t = CreateThread(NULL, 0, FlashScanThread, (LPVOID)self, 0, NULL);
-        g_api->log(mod, "hive: flash scan: reading the process memory for the flash effects' ids (%s)", t ? "started" : "COULD NOT START");
-        if (t) CloseHandle(t); else g_scanState = 3;
-        return;
-    }
-    static DWORD lastTold;
-    if (g_scanState == 1)
-    {
-        DWORD t = GetTickCount();
-        if (!lastTold) lastTold = t;
-        if (t - lastTold >= 5000) { lastTold = t; g_api->log(mod, "hive: flash scan: %lld MB read so far, %ld place(s)", g_scanBytes >> 20, g_scanHits); }
-        FlashScanPrint(mod);
-        return;
-    }
-    if (g_scanState != 2) return;
-    g_scanState = 3;
-    g_api->log(mod, "hive: flash scan: done: %lld MB read, %ld place(s)", g_scanBytes >> 20, g_scanHits);
-    FlashScanPrint(mod);
-}
-/* 0.4.69: each place is logged as soon as it is found (0.4.68's 3 places were lost when the game closed mid-scan) */
-static LONG g_scanPrinted;
-static void FlashScanPrint(HfMod* mod)
-{
-    for (LONG i = g_scanPrinted; i < g_scanHits; i++, g_scanPrinted = i)
-    {
-        char hex[128 * 3 + 1];
-        const uint8_t* b = g_scanHit[i].bytes;
-        g_api->log(mod, "hive: flash scan: %s at %p (allocation %p, protect %lx, %s%s%s)", kScanIds[g_scanHit[i].which].name,
-                   (void*)g_scanHit[i].at, (void*)g_scanHit[i].base, g_scanHit[i].protect,
-                   g_scanHit[i].type == MEM_IMAGE ? "image " : g_scanHit[i].type == MEM_MAPPED ? "mapped" : "private",
-                   g_scanHit[i].module[0] ? " " : "", g_scanHit[i].module);
-        for (int row = 0; row < 128; row += 32)
-        {
-            int n = 0;
-            for (int c = 0; c < 32; c++) n += snprintf(hex + n, sizeof hex - n, "%02x%s", b[row + c], (c & 7) == 7 ? " " : "");
-            g_api->log(mod, "hive: flash scan:   %+4d %s", row - 64, hex);
-        }
-    }
-}
 static int TwistCap(HfMod* mod, uint32_t entity, DWORD readied, DWORD now)
 {
     if (now - readied < CAP_DELAY_MS) return 0;
@@ -1978,7 +1858,6 @@ static void Tick(HfMod* mod, float dt, void* user)
         if (g_watch[k].step < 3 && age >= kAt[g_watch[k].step]) { Describe(g_watch[k].id, g_watch[k].ours, age / 1000.0f); g_watch[k].step++; }
         if (g_watch[k].step >= 3) g_watch[k].id = 0;
     }
-    if (g_scanState >= 1) FlashScan(mod);   /* 0.4.68: the scan's progress and results, with or without a Hive out */
     for (int k = 0; k < 16; k++)
     {
         uint32_t id = g_nades[k].id;
@@ -1993,7 +1872,6 @@ static void Tick(HfMod* mod, float dt, void* user)
         const float* p = live;
         FuseEffects(mod);
         DynamitePackage(mod);
-        FlashScan(mod);
         if (!g_nades[k].capDone) g_nades[k].capDone = TwistCap(mod, id, g_nades[k].at, now);
         if (!g_nades[k].thrownAt)
         {
@@ -2182,6 +2060,16 @@ static void Tune(HfMod* mod, HfEvent event, void* user)
         g_api->log(mod, "hive: Throwable +0x154 %u (the G-12's)", was);
     }
     else g_api->log(mod, "hive: no Throwable record of its own yet (%p): impact trigger left", (void*)t);
+    if (e && g_pop)
+    {
+        /* 0.4.71: its explosion again. The game often loads its entities before its explosions; the two earlier edits (at
+         * definition, and at ENTITIES_READY) are then refused ("the game has no explosion"), the Hive goes off as a plain
+         * G-12 and Pop never sees the burst that launches the missiles. This event comes after the explosions are in. */
+        static const HfField kExplosion = HF_FIELD(Explosive, explosion);
+        HfValue v = HF_U32(g_pop);
+        int r = g_api->set_live(mod, (HfRef)e, &kExplosion, &v, 0);
+        g_api->log(mod, "hive: its explosion %u, now that the game has it: %s", g_pop, r ? "set" : g_api->last_log(mod));
+    }
     if (e)
     {
         static const HfField kFuse = HF_FIELD(Explosive, explosion_delay);

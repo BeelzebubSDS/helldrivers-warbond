@@ -14,12 +14,12 @@
 #include <string.h>
 #include "hellforge_mod.h"
 
-#define HDW_VERSION "0.4.69"
+#define HDW_VERSION "0.4.71"
 void hive_tick(void);   /* hive.c: ends the missiles' homing rule after a burst */
 int fb_ready(void);   /* frv_boosters.c: 1 once the booster table is moved and the boosters exist */
 int hive_init(const HfApi* hf, HfMod* mod);   /* hive.c: the BE-3 Hive grenade */
 int fb_init(const HfApi* hf, HfMod* mod);   /* frv_boosters.c: the three FRV boosters */
-int shear_init(const HfApi* hf, HfMod* mod);   /* shear.c: the LAS-22 Shear as a weapon of its own (0.4.27) */
+int shear_init(const HfApi* hf, HfMod* mod);   /* shear.c: the LAS-22 Shear's customise page (0.4.70) */
 #define HDW_KITS 0x33264F8u       /* [game.dll + this]: the customization manager {rows, u32 count, u32 capacity, ...} */
 
 static const HfApi* g_api;
@@ -57,12 +57,19 @@ static const Item kItems[] = {
     {0x02817BBEu, T_CARD, "giblett/helldrivers/vector_of_victory_card", -1, "Vector of Victory banner (card row 82)"},
     {0x0AC2166Du, T_CARD, "giblett/helldrivers/podium_of_prosperity_card", -1, "Podium of Prosperity banner (card row 83)"},
     /* 0.4.29: back to the game's own LAS-22 Shear, unchanged (0.4.27/0.4.28's weapon copy crashed: in a mission, then on
-     * its customise page) */
+     * its customise page). 0.4.70: still so; shear.c gives it its customise page */
     {0x7DE53646u, T_SCYTHE, "giblett/helldrivers/las22_shear", -1, "LAS-22 Shear"},
     /* 0.4.25: the cut HELLDRIVER title, title record 55 (its item D55385FB, its name in the game's own text) */
     {0xD55385FBu, T_TITLE, "giblett/helldrivers/helldriver_title", -1, "HELLDRIVER title (record 55)"},
 };
 #define N_ITEMS (sizeof kItems / sizeof kItems[0])
+
+/* 0.4.70: the Shear's own heat sinks (shear.c), listed as attachments offered on it: the backend then gives each a
+ * catalogue child under the Shear, owned whenever the Shear is. Each copies the entry of the Default weapon paint
+ * (80FBE63D: free, on 48 weapons); only the catalogue entry is copied, the heat sinks are the game's. */
+#define SHEAR_ITEM 0x7DE53646u
+#define T_PAINT 0x80FBE63Du
+static const uint32_t kSinks[3] = {0x5672E4B7u, 0x3D0687C6u, 0x53120A73u};   /* standard, extended, rapid */
 
 static int Rd(uintptr_t at, void* out, size_t n)
 {
@@ -72,7 +79,7 @@ static int Rd(uintptr_t at, void* out, size_t n)
 
 /* ---------- registered-items.json (the writer Hellforge Cosmetics and FRV Boosters use) ---------- */
 static char g_items[MAX_PATH];
-static char g_text[1 << 18], g_out[(1 << 18) + 4096];
+static char g_text[1 << 18], g_mid[(1 << 18) + 4096], g_out[(1 << 18) + 8192];
 
 static int FindItemsFile(void)
 {
@@ -85,11 +92,13 @@ static int FindItemsFile(void)
     return 1;
 }
 
-static const char* ItemsEnd(const char* text)
+/* The closing bracket of the array under a key given with its quotes ("\"items\""), or NULL. */
+static const char* ArrayEnd(const char* text, const char* quoted)
 {
-    for (const char* k = strstr(text, "\"items\""); k; k = strstr(k + 7, "\"items\""))
+    size_t len = strlen(quoted);
+    for (const char* k = strstr(text, quoted); k; k = strstr(k + len, quoted))
     {
-        const char* p = k + 7;
+        const char* p = k + len;
         while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
         if (*p++ != ':') continue;
         while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
@@ -104,6 +113,27 @@ static const char* ItemsEnd(const char* text)
         }
     }
     return NULL;
+}
+
+/* text with add put at the end of the array under quoted, in out; a file without that array gets one. 0 if no room. */
+static int Splice(const char* text, const char* quoted, const char* add, char* out, size_t size)
+{
+    const char* end = ArrayEnd(text, quoted);
+    int m;
+    if (end)
+    {
+        size_t head = (size_t)(end - text), hh = head;
+        while (hh > 0 && (text[hh - 1] == ' ' || text[hh - 1] == '\n' || text[hh - 1] == '\r' || text[hh - 1] == '\t')) hh--;
+        int empty = hh > 0 && text[hh - 1] == '[';
+        m = snprintf(out, size, "%.*s%s%s%s", (int)head, text, empty ? "" : ",", add, end);
+    }
+    else
+    {
+        const char* close = strrchr(text, '}');
+        if (!close) m = snprintf(out, size, "{\"format\":1,%s:[%s]}\n", quoted, add);
+        else m = snprintf(out, size, "%.*s,%s:[%s]%s", (int)(close - text), text, quoted, add, close);
+    }
+    return m > 0 && (size_t)m < size;
 }
 
 static int WriteItems(const char* text, size_t n)
@@ -156,22 +186,29 @@ static void KeepItems(void)
                                missing ? "," : "", kItems[i].mix, kItems[i].copy_of, kItems[i].unit);
         missing++;
     }
-    if (!missing) return;
-    const char* end = g_text[0] ? ItemsEnd(g_text) : NULL;
-    int m;
-    if (!end) m = snprintf(g_out, sizeof g_out, "{\"format\":1,\"items\":[%s]}\n", add);
-    else
+    static char sinks[1024];
+    size_t sat = 0;
+    int nsinks = 0;
+    for (int i = 0; i < 3; ++i)
     {
-        size_t head = (size_t)(end - g_text), hh = head;
-        while (hh > 0 && (g_text[hh - 1] == ' ' || g_text[hh - 1] == '\n' || g_text[hh - 1] == '\r' || g_text[hh - 1] == '\t')) hh--;
-        int empty = hh > 0 && g_text[hh - 1] == '[';
-        m = snprintf(g_out, sizeof g_out, "%.*s%s%s%s", (int)head, g_text, empty ? "" : ",", add, end);
+        char key[48];
+        snprintf(key, sizeof key, "\"mixId\":%u,", kSinks[i]);
+        if (strstr(g_text, key)) continue;
+        sat += (size_t)snprintf(sinks + sat, sizeof sinks - sat, "%s{\"mixId\":%u,\"copyOf\":%u,\"mod\":\"giblett.helldrivers-warbond\",\"weapons\":[%u]}",
+                                nsinks ? "," : "", kSinks[i], T_PAINT, SHEAR_ITEM);
+        nsinks++;
     }
-    if (m <= 0 || (size_t)m >= sizeof g_out) { if (!failed++) g_api->log(g_mod, "owned: %s is too large to add to", g_items); return; }
+    if (!missing && !nsinks) return;
+    const char* mid = g_text;
+    int fits = 1;
+    if (missing) { fits = Splice(g_text, "\"items\"", add, g_mid, sizeof g_mid); mid = g_mid; }
+    if (fits && nsinks) fits = Splice(mid, "\"attachments\"", sinks, g_out, sizeof g_out);
+    else if (fits) memcpy(g_out, g_mid, strlen(g_mid) + 1);
+    if (!fits) { if (!failed++) g_api->log(g_mod, "owned: %s is too large to add to", g_items); return; }
     WIN32_FILE_ATTRIBUTE_DATA fa;
     if (GetFileAttributesExA(g_items, GetFileExInfoStandard, &fa) && fa.nFileSizeLow != n) return;   /* changed since read */
-    if (!WriteItems(g_out, (size_t)m)) { if (!failed++) g_api->log(g_mod, "owned: %s could not be written (error %lu)", g_items, GetLastError()); return; }
-    if (logged++ < 12) g_api->log(g_mod, "catalogue: %d item(s) listed again in %s (the warbond sells them)", missing, g_items);
+    if (!WriteItems(g_out, strlen(g_out))) { if (!failed++) g_api->log(g_mod, "owned: %s could not be written (error %lu)", g_items, GetLastError()); return; }
+    if (logged++ < 12) g_api->log(g_mod, "catalogue: %d item(s) and %d Shear heat sink(s) listed again in %s (the warbond sells them)", missing, nsinks, g_items);
 }
 
 /* ---------- the kit check: what the game's kit table says each of the six kits is ---------- */
@@ -246,6 +283,6 @@ HF_MOD_EXPORT int hellforge_mod_init(const HfApi* hf, HfMod* mod)
     if (t) CloseHandle(t);
     if (fb_init(hf, mod) != 0) hf->log(mod, "the FRV boosters are not added this session (the lines above say why); the rest of the warbond is");
     if (hive_init(hf, mod) != 0) hf->log(mod, "the BE-3 Hive is not added this session (the lines above say why)");
-    /* 0.4.29: shear.c's weapon copy is off (its customise page crashed); the game's own Shear is listed as an item */
+    if (shear_init(hf, mod) != 0) hf->log(mod, "the LAS-22 Shear has no customise page this session (the line above says why)");
     return 0;
 }

@@ -1,4 +1,4 @@
-# Helldrivers Warbond 0.4.69 (HellForge)
+# Helldrivers Warbond 0.4.71 (HellForge)
 
 The game's **Helldrivers** warbond for HellForge, bought with medals in the Acquisition Center. Arrowhead charges for
 this warbond on the live game, so the mod follows HellForge's account sync: a player who has not bought it and synced
@@ -30,6 +30,11 @@ Every player in a lobby needs this mod: the boosters change how the game numbers
   items out for free, so the warbond would show them as already claimed.
 - No Steam copy of HELLDIVERS 2: everything taken from the live game ships inside the mod.
 
+## The LAS-22 Shear
+The game's own Shear, with a customise page. It levels up on its own (25 levels) and has the LAS-5 Scythe's sights,
+underbarrels and weapon paints at the Scythe's levels and prices. Its three heat sinks are its own (Standard, Extended, Rapid)
+and are all available as soon as you own the Shear. It has no muzzle choice; neither does the Scythe.
+
 ## The BE-3 Hive
 A copy of the G-12 High Explosive on a 3 s fuse, with Arrowhead's own Hive model and HUD icon from the live game. When
 it is readied its arming cap twists. When it pops (100 damage, AP2) it looses six W.A.S.P. missiles with the live
@@ -45,15 +50,20 @@ plays it.
 - **Items:** build 25480438 already holds every item except the boosters, but none is in the catalogue. The mod
   registers each as a copy of a catalogue item of the same kind, and `hellforge-warbonds.json` sells them.
 - **Boosters** (`src/frv_boosters.c`, `src/fb_patch.c`): see `README-boosters.md`.
+- **The Shear's customise page** (`src/shear.c`): HellForge already serves the Shear a mastery package copied from the
+  Scythe's. The mod points the Shear's record at it, and swaps the Scythe's heat sinks for the Shear's.
 - **The Hive** (`src/hive.c`, `src/hive_icon.c`): the model is `models/be3_hive.glb`, made by
   `tools/make_real_hive_model.py` from filediver's export of unit 0xE979A7ADA13B26FD. Its textures are in `data-src/`.
   `data/5795e99a988d10b7.patch_0` holds the live missile and flash effects. That patch is the game's own bytes, so do
   not run Prepare for sharing on the mod.
 
 ## Log
-`mod-giblett.helldrivers-warbond.log` in the session folder. Hive lines start with `hive:`.
+`mod-giblett.helldrivers-warbond.log` in the session folder. Hive lines start with `hive:`, the Shear's with `shear:`.
 
 ## Significant changes
+- **0.4.71:** the Hive launches its missiles every session. Whether it did depended on the order the game loaded its data
+  in. The memory scan of 0.4.67 to 0.4.69 is gone.
+- **0.4.70:** the LAS-22 Shear can be customised and levels up.
 - **0.4.69:** diagnostic builds (0.4.67 on) scan game memory for whatever plays the flashing lights. 0.4.66's own glow
   never drew: a HellForge shader does not draw as a material on a model.
 - **0.4.66:** the cap twist works again on HellForge 0.5, which stopped offering two of the functions it used.
